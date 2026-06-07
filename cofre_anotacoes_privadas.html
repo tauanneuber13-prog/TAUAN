@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cofre de Anotações Privadas</title>
+<style>
+body{font-family:Arial,sans-serif;max-width:900px;margin:40px auto;padding:20px;background:#f4f4f4}
+.card{background:white;padding:20px;border-radius:12px;box-shadow:0 2px 8px rgba(0,0,0,.1)}
+textarea,input{width:100%;padding:10px;margin:8px 0;box-sizing:border-box}
+button{padding:10px 16px;cursor:pointer}
+pre{white-space:pre-wrap;word-break:break-word;background:#eee;padding:10px;border-radius:8px}
+</style>
+</head>
+<body>
+<div class="card">
+<h1>🔒 Cofre de Anotações Privadas</h1>
+<p>As anotações são criptografadas no seu navegador usando sua senha.</p>
+
+<label>Senha</label>
+<input type="password" id="password">
+
+<label>Anotação</label>
+<textarea id="note" rows="10"></textarea>
+
+<button onclick="saveNote()">Salvar criptografada</button>
+<button onclick="loadNote()">Abrir anotação</button>
+
+<h3>Dados armazenados</h3>
+<pre id="status"></pre>
+</div>
+
+<script>
+async function getKey(password, salt){
+ const enc = new TextEncoder();
+ const keyMaterial = await crypto.subtle.importKey(
+   "raw", enc.encode(password), "PBKDF2", false, ["deriveKey"]
+ );
+ return crypto.subtle.deriveKey(
+   {name:"PBKDF2", salt:salt, iterations:100000, hash:"SHA-256"},
+   keyMaterial,
+   {name:"AES-GCM", length:256},
+   false,
+   ["encrypt","decrypt"]
+ );
+}
+
+async function saveNote(){
+ const pwd = document.getElementById("password").value;
+ const note = document.getElementById("note").value;
+ if(!pwd){ alert("Digite uma senha."); return; }
+
+ const salt = crypto.getRandomValues(new Uint8Array(16));
+ const iv = crypto.getRandomValues(new Uint8Array(12));
+ const key = await getKey(pwd, salt);
+
+ const encrypted = await crypto.subtle.encrypt(
+   {name:"AES-GCM", iv:iv},
+   key,
+   new TextEncoder().encode(note)
+ );
+
+ const data = {
+   salt:Array.from(salt),
+   iv:Array.from(iv),
+   data:Array.from(new Uint8Array(encrypted))
+ };
+
+ localStorage.setItem("vaultNote", JSON.stringify(data));
+ document.getElementById("status").textContent = "Anotação salva com sucesso.";
+}
+
+async function loadNote(){
+ const pwd = document.getElementById("password").value;
+ const stored = localStorage.getItem("vaultNote");
+ if(!stored){ alert("Nenhuma anotação salva."); return; }
+
+ try{
+   const obj = JSON.parse(stored);
+   const key = await getKey(pwd, new Uint8Array(obj.salt));
+
+   const decrypted = await crypto.subtle.decrypt(
+     {name:"AES-GCM", iv:new Uint8Array(obj.iv)},
+     key,
+     new Uint8Array(obj.data)
+   );
+
+   document.getElementById("note").value =
+     new TextDecoder().decode(decrypted);
+   document.getElementById("status").textContent = "Anotação carregada.";
+ }catch(e){
+   alert("Senha incorreta ou dados corrompidos.");
+ }
+}
+</script>
+</body>
+</html>
